@@ -1,14 +1,12 @@
 # reastream
 
-I asked a reverse-engineering tool for a small piece of evidence. It replied with **1,264,678,208 bytes**. I only wanted the useful records buried inside its graph. Reading the whole thing into memory felt like buying a house because I liked one doorknob.
+A Rust command-line tool for extracting records from large REA analysis JSON files. The file that started this was **1.26 GB**. I wanted a few fields from it. We had different ideas about portion size.
 
-So I wrote a Rust reader that decodes and streams the result, keeping only the records I asked for. The input remains enormous. My laptop doesn't have to experience all of it at once.
-
-The input is read incrementally. Selected records stay in memory until output, so memory use grows with the retained projection.
+[Try the sample](#try-it) · [File formats and limits](docs/usage.md) · [Original measurements](docs/measurements/README.md)
 
 ## Try it
 
-With Git and a Rust toolchain installed, run these from a terminal, including Windows PowerShell:
+With Git and Rust installed, run the bundled example. Cargo builds the CLI from source. The example needs neither a REA installation nor a large input file.
 
 ```sh
 git clone https://github.com/Niyam-Paneru/reastream.git
@@ -16,35 +14,24 @@ cd reastream
 cargo run -- examples/small-result.json
 ```
 
-The bundled synthetic file produces two records, including `label=Launch 🚀`.
-No REA installation or large download is needed for this example. Run `cargo test`
-to check decoding and projection, or see [usage and limits](docs/usage.md).
+The first output line summarizes the tiny fixture. Look below it for the record labelled **Launch 🚀**.
 
-## The diet: 1.26 GB in, 6.55 MB kept
+```text
+# encoding=utf8 complete=true records=2 bytes_kept=191
+```
 
-One measured run with REA 6.1.0:
+## What happened to the 1.26 GB file?
 
-![One recorded workload: 1.26 GB of UTF-16LE input and 6.55 MB of selected data across 19,962 records. This compares data sizes, not memory use or lossless compression.](docs/streaming-overview.svg)
+![A recorded 110-second run read 1,264,678,208 bytes and kept 6,547,610 bytes across 19,962 records.](docs/streaming-overview.svg)
 
-| What | Recorded result |
-| --- | ---: |
-| Input file | **1,264,678,208 bytes** (about 1.26 GB) |
-| Records extracted | **19,962** |
-| Kept data | **6,547,610 bytes** (about 6.55 MB) |
-| Output vs. input on disk | **0.52%** |
-| Output vs. decoded JSON | **1.04%** |
-| Elapsed time | **110 seconds** |
+The large file was UTF-16LE. The selected data amounted to **0.52% of its on-disk size**, or **1.04% of the decoded JSON**. These are results from one recorded workload. Peak RAM was not measured.
 
-The numbers are from [one recorded workload](docs/measurements/README.md), not a guarantee that other datasets will behave so nicely. The input was UTF-16LE because Windows shell redirection wrote it that way; treating it as ordinary UTF-8 would have been a short and confusing debugging session.
+The reader decodes the input in chunks and keeps the projected records in memory until output. Dropping the whole graph would have been faster. Unfortunately, that’s where the records were.
 
-## Why not just delete the big part?
+[Read the measurement notes](docs/measurements/README.md)
 
-REA's enormous `graph` contains the evidence I actually needed. Filtering out the whole graph made the output smaller, sure. It also made the result rather useless. A spectacular speedup, if your goal is to lose the answer.
+## Inside the reader
 
-The reader decodes Windows UTF-16LE output, scans incrementally and projects selected fields. The interesting bits are [decoding](src/decoding.rs), [lexing](src/lexer.rs), [projection](src/projector.rs), [dossier construction](src/dossier.rs), and [tests](tests/).
+Follow a record through [decoding](src/decoding.rs), [lexing](src/lexer.rs), [field selection](src/projector.rs) and [dossier construction](src/dossier.rs). It copies the evidence IDs reported by REA. Independent hash verification belongs to the consumer.
 
-One deliberate limit: the reader **copies REA's evidence IDs**, but doesn't independently recompute or validate REA's evidence hash. It's extracting evidence, not certifying it.
-
-[Try the tiny example](docs/usage.md#try-the-bundled-example) · [How to run it](docs/usage.md) · [Measured failures and setup](docs/measurements/README.md)
-
-[MIT licensed](LICENSE). This is a reader for analysis results, **not** the reverse-engineering engine. My laptop has enough jobs already.
+Run `cargo test` from the repository root. [Test cases](tests/) · [Usage](docs/usage.md) · [MIT license](LICENSE)
