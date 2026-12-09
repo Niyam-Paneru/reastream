@@ -1,0 +1,23 @@
+{
+  "evidence_id": "demo-only",
+  "normalized_result": {
+    "graph": {
+      "nodes": [
+        {
+          "node_id": "demo-1",
+          "kind": "function",
+          "identity": { "namespace": "demo", "key": "launch" },
+          "observations": [
+            {
+              "label": "Launch 🚀",
+              "properties": { "semantic_role": "example" },
+              "evidence": { "state": "synthetic", "confidence": 1.0 }
+            }
+          ],
+          "details": "This field is not selected."
+        }
+      ],
+      "edges": [{ "from": "demo-1", "to": "demo-1", "kind": "example" }]
+    }
+  }
+}

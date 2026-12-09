@@ -3,7 +3,7 @@
 //! The lexer is the correctness boundary of this crate: everything downstream
 //! trusts that it reports structure and keys without regard for what they mean.
 //! These tests pin down the behaviour that is easy to break but hard to notice,
-//! particularly the claim that memory does not depend on input length.
+//! particularly the cap on retained text when a string exceeds the limit.
 
 use reastream::lexer::{Lexer, Token, TokenKind};
 

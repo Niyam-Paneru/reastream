@@ -4,6 +4,8 @@ I asked a reverse-engineering tool for a small piece of evidence. It replied wit
 
 So I wrote a Rust reader that decodes and streams the result, keeping only the records I asked for. The input remains enormous. My laptop doesn't have to experience all of it at once.
 
+The input is read incrementally. Selected records stay in memory until output, so memory use grows with the retained projection.
+
 ## The diet: 1.26 GB in, 6.55 MB kept
 
 One measured run with REA 6.1.0:
@@ -27,6 +29,6 @@ The reader decodes Windows UTF-16LE output, scans incrementally and projects sel
 
 One deliberate limit: the reader **copies REA's evidence IDs**, but doesn't independently recompute or validate REA's evidence hash. It's extracting evidence, not certifying it.
 
-[How to run it](docs/usage.md) · [Measured failures and setup](docs/measurements/README.md)
+[Try the tiny example](docs/usage.md#try-the-bundled-example) · [How to run it](docs/usage.md) · [Measured failures and setup](docs/measurements/README.md)
 
 MIT licensed. This is a reader for analysis results, **not** the reverse-engineering engine. My laptop has enough jobs already.

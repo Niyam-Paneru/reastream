@@ -1,13 +1,13 @@
-//! Projection: walk a token stream once, emit only what was asked for.
+//! Projection: walk a token stream once, collect only what was asked for.
 //!
 //! A REA application result is a semantic graph that accounts for essentially
 //! all of its length. What a caller wants is one small record per node. This
 //! module walks the stream, keeps the fields a rule names, and drops the rest.
 //!
-//! The consequence is the point: peak memory is the size of the largest single
-//! value, not of the document. A rule keeping `node_id`, `kind`,
-//! `identity.namespace`, `identity.key`, `semantic_role`, `properties.label`
-//! and `state` collects kilobytes whether the document is 4 MB or 4 GB.
+//! Every matching record is retained in `records`. Memory grows with the
+//! selected fields, open containers, and active collectors. Skipping unrelated
+//! graph data can make the projection much smaller than its source, but this
+//! collector does not provide constant-memory output streaming.
 //!
 //! ## How a record's lifetime is decided
 //!

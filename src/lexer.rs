@@ -1,18 +1,18 @@
 //! An incremental JSON lexer that never holds the document.
 //!
-//! REA emits one very large result document. A conventional parser must hold
-//! that document, so this crate reads it as a stream of tokens instead. The
+//! REA emits one very large result document. This lexer reads it incrementally
+//! as a stream of tokens without constructing a full document tree. The
 //! lexer is deliberately not a parser: it reports structure and keys, and hands
 //! scalar text to the caller without deciding what it means.
 //!
 //! The invariant that makes the design work: a string in key position *is* a
 //! key. JSON only permits a member name immediately after `{` or `,` inside an
 //! object, so the lexer can label it from its own state without looking ahead
-//! past the closing quote. That is what keeps the lexer free of buffering.
+//! past the closing quote. It still buffers the current token and input chunk.
 //!
 //! Text is owned, but bounded: a string longer than the configured cap is
 //! reported as [`Token::TextTooLarge`] rather than accumulated, so a huge value
-//! inside a subtree the caller wants to skip cannot grow the process.
+//! inside a subtree the caller wants to skip does not retain its full text.
 
 use std::io::Read;
 

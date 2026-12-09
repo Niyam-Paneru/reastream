@@ -6,8 +6,9 @@
 //! `docs/measurements/README.md`). The envelope a caller needs is under two
 //! kilobytes at the very front of that document.
 //!
-//! This crate reads that document as a stream and emits only the projection a
-//! caller asked for. It never holds the document.
+//! This crate reads that document in chunks and collects the projection a
+//! caller asked for. It avoids building the full document tree, but retains
+//! every selected record, so memory grows with the projection and parser state.
 //!
 //! ## Making rules from outside
 //!
@@ -107,8 +108,8 @@ pub fn application_rules() -> Vec<Rule> {
             Path::keys(["normalized_result", "inventory_graph_sha256"]),
             vec![field("inventory_graph_sha256", "")],
         ),
-        // One row per graph node. This is the rule that keeps memory bounded: a
-        // node is projected and then released, so its siblings are never held.
+        // One row per graph node. Unselected fields are skipped; all projected
+        // records remain in the dossier, including those from sibling nodes.
         //
         // The field paths come from the real node shape, not from an assumption:
         // a node carries `node_id`, `kind`, an `identity` block, and an

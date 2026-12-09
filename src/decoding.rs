@@ -46,12 +46,16 @@ pub fn detect(first: &[u8]) -> Encoding {
 ///
 /// The first [`BOM_PREFIX`] bytes are inspected to decide the encoding, then
 /// every later byte is transcoded. Decoding straddles the underlying read
-/// boundary: an odd UTF-16 byte is carried over to the next read.
+/// boundary: an odd UTF-16 byte and a high surrogate can wait for the next read.
+/// A shorter stream's encoding is decided at EOF. Unpaired UTF-16 surrogates
+/// and a final incomplete code unit become U+FFFD; UTF-8 bytes pass through.
 pub struct DecodingReader<R> {
     inner: R,
     encoding: Encoding,
     /// Bytes read but not yet transcoded.
     carry: Vec<u8>,
+    /// A UTF-16 high surrogate awaiting its low surrogate.
+    pending_high: Option<u16>,
     /// True once the encoding has been decided.
     decided: bool,
     /// Decoded output waiting to be handed out.
@@ -73,6 +77,7 @@ impl<R: Read> DecodingReader<R> {
             inner,
             encoding: Encoding::Utf8,
             carry: Vec::new(),
+            pending_high: None,
             decided: false,
             out: Vec::new(),
             out_at: 0,
@@ -101,15 +106,11 @@ impl<R: Read> DecodingReader<R> {
 
 impl<R: Read> Read for DecodingReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let mut guard = 0;
-        loop {
-            guard += 1;
-            if guard > 64 {
-                // Defensive termination: transcoding must always make progress
-                // for inputs with at least two bytes available.
-                return Ok(0);
-            }
+        if buf.is_empty() {
+            return Ok(0);
+        }
 
+        loop {
             if self.out_at < self.out.len() {
                 let available = self.out.len() - self.out_at;
                 let take = available.min(buf.len());
@@ -122,12 +123,13 @@ impl<R: Read> Read for DecodingReader<R> {
                 return Ok(0);
             }
 
-            // Deceive and refill.
+            // Refill only after the previous decoded output has been consumed.
             self.out.clear();
             self.out_at = 0;
 
             let want = if self.decided && self.encoding.is_utf16() {
-                // Read whole code units so no unit straddles a read boundary.
+                // Request whole code units; the source may still return an odd
+                // short read, which `carry` preserves for the next refill.
                 (buf.len().max(2) / 2) * 2
             } else {
                 buf.len().max(BOM_PREFIX)
@@ -135,11 +137,7 @@ impl<R: Read> Read for DecodingReader<R> {
             let mut raw = vec![0u8; want];
             let read = self.inner.read(&mut raw)?;
             if read == 0 {
-                self.done = true;
-                self.transcode(&raw[..read]);
-                if self.out.is_empty() {
-                    return Ok(0);
-                }
+                self.finish_decoding();
                 continue;
             }
             raw.truncate(read);
@@ -150,19 +148,10 @@ impl<R: Read> Read for DecodingReader<R> {
                 // The BOM needs up to BOM_PREFIX bytes, so keep reading until
                 // there are enough, or the stream ends.
                 self.carry.extend_from_slice(&raw);
-                if self.carry.len() < BOM_PREFIX && !self.started_after_bom() {
+                if self.carry.len() < BOM_PREFIX {
                     continue;
                 }
-                self.encoding = detect(&self.carry);
-                self.decided = true;
-                let skip = match self.encoding {
-                    Encoding::Utf8WithBom => 3,
-                    Encoding::Utf16Le | Encoding::Utf16Be => 2,
-                    Encoding::Utf8 => 0,
-                };
-                self.carry.drain(..skip.min(self.carry.len()));
-                let body = std::mem::take(&mut self.carry);
-                self.transcode(&body);
+                self.decide_encoding();
                 continue;
             }
 
@@ -172,9 +161,32 @@ impl<R: Read> Read for DecodingReader<R> {
 }
 
 impl<R: Read> DecodingReader<R> {
-    fn started_after_bom(&self) -> bool {
-        // A two-byte UTF-16 BOM plus at least one full code unit is enough.
-        self.carry.len() >= 4 && (self.carry[0] == 0xff || self.carry[0] == 0xfe)
+    fn decide_encoding(&mut self) {
+        self.encoding = detect(&self.carry);
+        self.decided = true;
+        let skip = match self.encoding {
+            Encoding::Utf8WithBom => 3,
+            Encoding::Utf16Le | Encoding::Utf16Be => 2,
+            Encoding::Utf8 => 0,
+        };
+        let prefix = std::mem::take(&mut self.carry);
+        self.transcode(&prefix[skip..]);
+    }
+
+    fn finish_decoding(&mut self) {
+        if !self.decided {
+            self.decide_encoding();
+        }
+        if self.pending_high.take().is_some() {
+            push_char(&mut self.out, '\u{fffd}');
+        }
+        if !self.carry.is_empty() {
+            // The only remaining carry after encoding detection is one odd
+            // UTF-16 byte. Make the truncated unit visible instead of dropping it.
+            push_char(&mut self.out, '\u{fffd}');
+            self.carry.clear();
+        }
+        self.done = true;
     }
 
     fn transcode(&mut self, raw: &[u8]) {
@@ -204,25 +216,42 @@ impl<R: Read> DecodingReader<R> {
                     } else {
                         (low as u16) << 8 | high as u16
                     };
-                    push_code_unit(&mut self.out, code);
+                    self.push_code_unit(code);
                 }
             }
         }
     }
+
+    fn push_code_unit(&mut self, unit: u16) {
+        if let Some(high) = self.pending_high.take() {
+            if (0xdc00..=0xdfff).contains(&unit) {
+                let scalar = 0x10000 + ((high as u32 - 0xd800) << 10) + (unit as u32 - 0xdc00);
+                push_char(
+                    &mut self.out,
+                    char::from_u32(scalar).expect("a surrogate pair is a valid scalar"),
+                );
+                return;
+            }
+            // This unit does not complete the pending pair. Replace the high
+            // surrogate, then process the current unit independently.
+            push_char(&mut self.out, '\u{fffd}');
+        }
+
+        match unit {
+            0xd800..=0xdbff => self.pending_high = Some(unit),
+            0xdc00..=0xdfff => push_char(&mut self.out, '\u{fffd}'),
+            _ => push_char(
+                &mut self.out,
+                char::from_u32(unit as u32).expect("a non-surrogate unit is a valid scalar"),
+            ),
+        }
+    }
 }
 
-/// Encode one UTF-16 code unit as UTF-8, passing surrogates through unpaired.
-///
-/// A lone surrogate is not valid UTF-8, so it is encoded as the replacement
-/// character rather than silently dropped; the lexer rejects invalid input in
-/// its own terms and the caller decides what that means.
-fn push_code_unit(out: &mut Vec<u8>, unit: u16) {
-    if let Some(decoded) = char::from_u32(unit as u32) {
-        let mut buffer = [0u8; 4];
-        out.extend_from_slice(decoded.encode_utf8(&mut buffer).as_bytes());
-    } else {
-        out.extend_from_slice("\u{fffd}".as_bytes());
-    }
+/// Append one Unicode scalar, including explicit replacement characters.
+fn push_char(out: &mut Vec<u8>, character: char) {
+    let mut buffer = [0u8; 4];
+    out.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
 }
 
 /// Read a whole stream into memory, reporting its encoding and size.

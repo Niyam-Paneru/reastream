@@ -2,7 +2,7 @@
 name = "reastream"
 version = "0.1.0"
 edition = "2021"
-description = "Streaming, bounded-memory reader for REA analysis results. Reads the evidence envelope and projects a capability index without materialising the semantic graph."
+description = "Incremental reader for REA analysis results. Reads the evidence envelope and retains projected records without materialising the full semantic graph."
 license = "MIT"
 repository = "https://github.com/Niyam-Paneru/reastream"
 readme = "README.md"

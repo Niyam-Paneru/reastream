@@ -1,8 +1,8 @@
 //! `reastream` — project a REA result document without holding it.
 //!
-//! The tool is deliberately small: it reads one document, applies one rule set,
-//! and writes the records. What it does not do is buffer, which is the whole
-//! point — a document too large to parse is still small enough to read.
+//! The tool reads one document incrementally and applies one rule set. It
+//! collects the selected records before printing them, so memory includes
+//! the retained projection and working buffers.
 
 use std::io;
 

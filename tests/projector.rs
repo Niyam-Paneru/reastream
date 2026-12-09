@@ -2,9 +2,9 @@
 //!
 //! These are the tests that matter most, because projection is where a
 //! document that is far too large to hold becomes a small set of records. The
-//! behaviour worth pinning is the one that makes the whole design work: a
-//! record is emitted, and only that record is kept, regardless of how many
-//! siblings surround it.
+//! behaviour worth pinning is the one that makes the whole design work:
+//! selected fields are collected for each matching record while unrelated
+//! fields and sibling paths are skipped.
 
 use reastream::path::{field, parse_dotted, Missing, Path, Rule};
 use reastream::projector::{ProjectionError, Projector, Record};

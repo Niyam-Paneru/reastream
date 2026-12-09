@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="920" height="390" viewBox="0 0 920 390" role="img" aria-labelledby="ttl ds">
-<title id="ttl">reastream measured compression of analysis output</title>
-<desc id="ds">One REA 6.1.0 file: 1.264 gigabytes on disk, streamed into a 6.55 megabyte evidence-bearing projection of 19,962 records. Kept output is approximately 0.52 percent of on-disk input, drawn to scale.</desc>
+<title id="ttl">reastream recorded projection of analysis output</title>
+<desc id="ds">One recorded REA 6.1.0 run: 1.264 gigabytes on disk, read incrementally into 6.55 megabytes of projected data across 19,962 records. Kept data is approximately 0.52 percent of on-disk input, drawn to scale. This compares data sizes, not peak memory use.</desc>
 <rect width="920" height="390" rx="16" fill="#FCFCFA"/>
 <text x="38" y="39" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="700" letter-spacing="2">REASTREAM / ONE MEASURED RUN</text>
 <text x="38" y="92" fill="#17242F" font-family="Arial,Helvetica,sans-serif" font-size="36" font-weight="700">1.26 GB in. 6.55 MB kept.</text>

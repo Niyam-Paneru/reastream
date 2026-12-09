@@ -60,9 +60,10 @@ Windows Ghidra P0 provider rejects mutable-path targets.
 
 The timeout applies to *startup*, not to a single query
 (`docs/mcp-contracts.md`: REA allows 330 000 ms by default, configurable from
-1 to 2 147 483 647 ms). Raising the deadline thirty-fold changes nothing: a
-12 MB PE does not reach "default auto-analysis complete" at all. The failure is
-a timeout with no partial result, not an error that names the cause.
+1 to 2 147 483 647 ms). The deadline increased from 5.5 to 30 minutes
+(about 5.45×). In the recorded run, the 12 MB PE still did not reach "default
+auto-analysis complete" before the extended deadline. The failure was a timeout
+with no partial result and did not identify a cause.
 
 ## 4. What a reader can do instead
 
@@ -75,7 +76,9 @@ a timeout with no partial result, not an error that names the cause.
 | Bytes decoded | 632 339 154 |
 | Bytes kept | 6 547 610 (**1.04%**) |
 | Wall clock | 110 s (release build) |
-| Peak memory | bounded by the largest single value |
+| Peak memory | not measured in this run |
 
-The whole point is the ratio. A consumer that wants the envelope and a
-capability index never needs anything else.
+The ratio describes retained record data, not RAM usage. Input is read in
+chunks, but `Dossier` retains all projected records until the caller releases
+them. Memory grows with the retained projection plus parsing buffers and
+nesting state; it is not bounded only by the largest single value.

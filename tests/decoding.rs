@@ -5,7 +5,7 @@
 //! same length and content it went in as, in both encodings, regardless of how
 //! the reads happen to be sized.
 
-use std::io::{Cursor, Read};
+use std::io::{self, Cursor, Read};
 
 use reastream::decoding::{detect, read_all, DecodingReader, Encoding, BOM_PREFIX};
 
@@ -21,6 +21,67 @@ fn read_all_bytes(input: &[u8], chunk: usize) -> (Vec<u8>, Option<Encoding>) {
         out.extend_from_slice(&buffer[..read]);
     }
     (out, reader.encoding())
+}
+
+/// Limit the source independently of the decoder's requested buffer size.
+struct ShortReads<'a> {
+    remaining: &'a [u8],
+    limit: usize,
+}
+
+impl Read for ShortReads<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let take = buf.len().min(self.limit).min(self.remaining.len());
+        buf[..take].copy_from_slice(&self.remaining[..take]);
+        self.remaining = &self.remaining[take..];
+        Ok(take)
+    }
+}
+
+fn utf16_bytes(units: &[u16], encoding: Encoding) -> Vec<u8> {
+    let mut bytes = match encoding {
+        Encoding::Utf16Le => vec![0xff, 0xfe],
+        Encoding::Utf16Be => vec![0xfe, 0xff],
+        _ => panic!("expected a UTF-16 encoding"),
+    };
+    for unit in units {
+        bytes.extend_from_slice(&match encoding {
+            Encoding::Utf16Le => unit.to_le_bytes(),
+            _ => unit.to_be_bytes(),
+        });
+    }
+    bytes
+}
+
+fn assert_decoded_across_reads(input: &[u8], expected: &[u8], encoding: Encoding) {
+    for source_limit in [1, 2, 3, 7] {
+        for output_limit in [1, 2, 3, 8, 64] {
+            let source = ShortReads {
+                remaining: input,
+                limit: source_limit,
+            };
+            let mut reader = DecodingReader::new(source);
+            let mut output = Vec::new();
+            let mut buffer = vec![0; output_limit];
+            loop {
+                let count = reader.read(&mut buffer).expect("decode failed");
+                if count == 0 {
+                    break;
+                }
+                output.extend_from_slice(&buffer[..count]);
+            }
+            assert_eq!(
+                output, expected,
+                "{encoding:?}, source limit {source_limit}, output limit {output_limit}"
+            );
+            assert_eq!(reader.encoding(), Some(encoding));
+            assert_eq!(reader.bytes_in(), input.len());
+            assert_eq!(reader.bytes_out(), expected.len());
+            // EOF finalization must not emit a pending replacement twice.
+            assert_eq!(reader.read(&mut buffer).unwrap(), 0);
+            assert_eq!(reader.bytes_out(), expected.len());
+        }
+    }
 }
 
 #[test]
@@ -116,7 +177,11 @@ fn a_reader_that_delivers_one_byte_at_a_time_still_decodes() {
     for unit in text.encode_utf16() {
         input.extend_from_slice(&unit.to_le_bytes());
     }
-    let (out, _) = read_all_bytes(&input, 1);
+    let source = ShortReads {
+        remaining: &input,
+        limit: 1,
+    };
+    let (out, _) = read_all(source).expect("decode failed");
     assert_eq!(out, text.as_bytes());
 }
 
@@ -128,4 +193,109 @@ fn unpaired_surrogates_become_replacement_characters() {
     let (out, encoding) = read_all_bytes(&input, 4);
     assert_eq!(encoding, Some(Encoding::Utf16Le));
     assert_eq!(out, "\u{fffd}A".as_bytes());
+}
+
+#[test]
+fn supplementary_characters_survive_short_reads_in_both_byte_orders() {
+    for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+        for text in ["\u{10000}😀\u{10ffff}", "A😀Z", "😀", "A\u{feff}😀Z"] {
+            let input = utf16_bytes(&text.encode_utf16().collect::<Vec<_>>(), encoding);
+            assert_decoded_across_reads(&input, text.as_bytes(), encoding);
+        }
+    }
+}
+
+#[test]
+fn malformed_surrogates_match_standard_lossy_decoding_across_reads() {
+    let cases: &[&[u16]] = &[
+        &[0xd800],
+        &[0xdc00],
+        &[0xd800, 0x0041],
+        &[0xd800, 0xd801, 0xdc01],
+        &[0xd800, 0xd800],
+        &[0xdc00, 0xd800, 0xdc00],
+    ];
+    for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+        for units in cases {
+            let input = utf16_bytes(units, encoding);
+            let expected = String::from_utf16_lossy(units);
+            assert_decoded_across_reads(&input, expected.as_bytes(), encoding);
+        }
+    }
+}
+
+#[test]
+fn eof_decides_short_prefixes_and_strips_complete_boms() {
+    let cases: &[(&[u8], &[u8], Encoding)] = &[
+        (b"", b"", Encoding::Utf8),
+        (b"a", b"a", Encoding::Utf8),
+        (b"ab", b"ab", Encoding::Utf8),
+        (b"abc", b"abc", Encoding::Utf8),
+        (b"\xef\xbb\xbf", b"", Encoding::Utf8WithBom),
+        (b"\xff\xfe", b"", Encoding::Utf16Le),
+        (b"\xfe\xff", b"", Encoding::Utf16Be),
+        // A partial UTF-8 BOM does not declare an encoding; preserve its bytes.
+        (b"\xef", b"\xef", Encoding::Utf8),
+        (b"\xef\xbb", b"\xef\xbb", Encoding::Utf8),
+    ];
+    for (input, expected, encoding) in cases {
+        assert_decoded_across_reads(input, expected, *encoding);
+    }
+}
+
+#[test]
+fn utf8_bom_and_unicode_survive_short_reads() {
+    let mut input = vec![0xef, 0xbb, 0xbf];
+    input.extend_from_slice("A😀Z".as_bytes());
+    assert_decoded_across_reads(&input, "A😀Z".as_bytes(), Encoding::Utf8WithBom);
+}
+
+#[test]
+fn an_odd_utf16_byte_at_eof_is_replaced_instead_of_discarded() {
+    for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+        for units in [&[][..], &[0x0041][..], &[0xd800][..]] {
+            let mut input = utf16_bytes(units, encoding);
+            input.push(0x41);
+            let expected = format!("{}\u{fffd}", String::from_utf16_lossy(units));
+            assert_decoded_across_reads(&input, expected.as_bytes(), encoding);
+        }
+    }
+}
+
+#[test]
+fn an_empty_destination_does_not_read_or_change_state() {
+    struct MustNotRead;
+    impl Read for MustNotRead {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            panic!("an empty destination must not read the source");
+        }
+    }
+    let mut reader = DecodingReader::new(MustNotRead);
+    assert_eq!(reader.read(&mut []).unwrap(), 0);
+    assert_eq!(reader.encoding(), None);
+    assert_eq!(reader.bytes_in(), 0);
+    assert_eq!(reader.bytes_out(), 0);
+}
+
+#[test]
+fn utf16_short_reads_preserve_unicode_in_projected_records() {
+    let example = include_str!("../examples/small-result.json");
+    for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+        let input = utf16_bytes(&example.encode_utf16().collect::<Vec<_>>(), encoding);
+        let source = ShortReads {
+            remaining: &input,
+            limit: 1,
+        };
+        let dossier = reastream::Dossier::open(source).expect("project example");
+        assert!(dossier.complete);
+        assert_eq!(dossier.encoding, Some(encoding));
+        assert_eq!(dossier.records.len(), 2);
+        assert!(dossier.records[1]
+            .fields
+            .contains(&("label".to_string(), "Launch 🚀".to_string())));
+        assert!(!dossier.records[1]
+            .fields
+            .iter()
+            .any(|(name, _)| name == "details"));
+    }
 }
