@@ -6,9 +6,25 @@ So I wrote a Rust reader that decodes and streams the result, keeping only the r
 
 The input is read incrementally. Selected records stay in memory until output, so memory use grows with the retained projection.
 
+## Try it
+
+With Git and a Rust toolchain installed, run these from a terminal, including Windows PowerShell:
+
+```sh
+git clone https://github.com/Niyam-Paneru/reastream.git
+cd reastream
+cargo run -- examples/small-result.json
+```
+
+The bundled synthetic file produces two records, including `label=Launch 🚀`.
+No REA installation or large download is needed for this example. Run `cargo test`
+to check decoding and projection, or see [usage and limits](docs/usage.md).
+
 ## The diet: 1.26 GB in, 6.55 MB kept
 
 One measured run with REA 6.1.0:
+
+![One recorded workload: 1.26 GB of UTF-16LE input and 6.55 MB of selected data across 19,962 records. This compares data sizes, not memory use or lossless compression.](docs/streaming-overview.svg)
 
 | What | Recorded result |
 | --- | ---: |
@@ -31,4 +47,4 @@ One deliberate limit: the reader **copies REA's evidence IDs**, but doesn't inde
 
 [Try the tiny example](docs/usage.md#try-the-bundled-example) · [How to run it](docs/usage.md) · [Measured failures and setup](docs/measurements/README.md)
 
-MIT licensed. This is a reader for analysis results, **not** the reverse-engineering engine. My laptop has enough jobs already.
+[MIT licensed](LICENSE). This is a reader for analysis results, **not** the reverse-engineering engine. My laptop has enough jobs already.
