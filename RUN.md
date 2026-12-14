@@ -12,7 +12,7 @@ cd reastream
 cargo run -- examples/small-result.json
 ```
 
-The first output line summarizes the tiny fixture. Look below it for the record labelled **Launch 🚀**.
+The summary goes to standard error. Standard output contains the records, including one labelled **Launch 🚀**.
 
 ```text
 # encoding=utf8 complete=true records=2 bytes_kept=191

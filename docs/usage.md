@@ -1,7 +1,5 @@
 # Using reastream
 
-The profile README is a tour, not a command-line tutorial. This page has the commands.
-
 ## Try the bundled example
 
 With a Rust toolchain installed, run these from the repository root. The small
